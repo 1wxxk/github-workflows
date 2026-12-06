@@ -22,3 +22,13 @@ jobs:
   security:
     uses: 1wxxk/reusable-workflows/.github/workflows/security.yml@SHA
 ```
+
+## Optional release and deployment
+- Dependabot checks GitHub Actions weekly. Publish reviewed version tags; callers pin immutable SHAs and Dependabot proposes upgrades. No automatic merging.
+- release.yml: manual workflow_dispatch only, current default branch, vMAJOR.MINOR.PATCH tag and generated notes. Caller must require successful CI and security jobs via needs.
+- release-please.yml: optional conventional-commit automation; use a narrowly scoped GitHub App token or dedicated fine-grained token supplied as RELEASE_PLEASE_TOKEN. Do not copy credentials. Confirm bot PRs actually run checks before enabling protected release workflows; default GITHUB_TOKEN events may not trigger downstream workflows.
+- publish-image.yml: opt-in manual GHCR publication with immutable commit-SHA tag and production environment; caller needs CI and security. Publishing an image does not deploy to a host.
+- deploy-pages.yml: opt-in manual Pages Direct Upload for main, npm project with dist/out/build output; caller needs CI/security. Configure scoped Cloudflare API token/account ID, existing Direct Upload project, production environment protections as available. Build job does not receive deploy credentials. Hidden files are omitted from upload by default; adapt and review if needed.
+- Host deployment and rollback are intentionally project-specific. Do not attach public CI to a persistent personal Mac runner.
+
+See the private dev-environment github/ guide for safe installation. All deployment features are opt-in.

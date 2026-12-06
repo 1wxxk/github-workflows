@@ -1,0 +1,75 @@
+name: Deploy Cloudflare Pages
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        required: true
+        type: string
+      output-directory:
+        default: dist
+        type: string
+      node-version:
+        default: '24'
+        type: string
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pages-production-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check deployment inputs
+        env:
+          PROJECT: ${{ inputs.project-name }}
+          OUTPUT: ${{ inputs.output-directory }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$DEFAULT_BRANCH" == main ]]
+          [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]
+          [[ "$OUTPUT" == dist || "$OUTPUT" == out || "$OUTPUT" == build ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Check output
+        env:
+          OUTPUT: ${{ inputs.output-directory }}
+        run: |
+          test -d "$OUTPUT"
+          test ! -L "$OUTPUT"
+          if find "$OUTPUT" -type l -print -quit | grep -q .; then exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pages-site
+          path: ${{ inputs.output-directory }}
+          if-no-files-found: error
+          retention-days: 1
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pages-site
+          path: site
+      - uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ inputs.project-name }} --branch=main
