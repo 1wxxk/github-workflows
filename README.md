@@ -52,3 +52,19 @@ Semgrep registry rules and vulnerability databases change over time. Scanner suc
 does not prove the absence of vulnerabilities. Source manifests may omit dependencies;
 use appropriate lockfiles and project-specific scans. Coverage reports are stack-specific
 and empty reports fail. No existing caller is automatically migrated.
+
+## P0/P1 repository hardening
+
+- Public GitHub-hosted workflow jobs use checksum-pinned Actions and Harden-Runner
+  in audit mode; it provides visibility, not outbound blocking. Private callers skip
+  the external monitoring agent. Review telemetry and network policy before block mode.
+- Dependency Review compares PR dependencies and blocks newly introduced HIGH/CRITICAL
+  known vulnerabilities. License checks support explicit deny-licenses; no universal
+  license deny-list is imposed.
+- License inventory uses Trivy, reports findings without declaring legal compatibility.
+  Scheduled central audits run Trivy filesystem/IaC and license inventory weekly.
+- Repository-native CodeQL, Dependabot security updates, private vulnerability
+  reporting and immutable releases are enabled separately. Existing releases are
+  not retroactively declared immutable. Required PR checks protect the main branch.
+- Use project-specific scheduled OSV/Trivy audits for application manifests; this
+  repository has no application package lockfile.
