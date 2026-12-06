@@ -1,0 +1,83 @@
+name: Reusable CI
+on:
+  workflow_call:
+    inputs:
+      stack:
+        required: true
+        type: string
+      node-version:
+        default: '24'
+        type: string
+      java-version:
+        default: '21'
+        type: string
+      python-version:
+        default: '3.12'
+        type: string
+      gradle-integration:
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate stack
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          case "$STACK" in
+            node|gradle|maven|rust|python) ;;
+            *) echo "Unsupported stack"; exit 1 ;;
+          esac
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: inputs.stack == 'node'
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - name: Node build and tests
+        if: inputs.stack == 'node'
+        run: |
+          npm ci
+          npm run lint --if-present
+          npm test
+          npm run build
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: inputs.stack == 'gradle' || inputs.stack == 'maven'
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - name: Gradle build and tests
+        if: inputs.stack == 'gradle'
+        run: bash ./gradlew build --no-daemon
+      - name: Gradle integration tests
+        if: inputs.stack == 'gradle' && inputs.gradle-integration
+        run: bash ./gradlew integrationTest --no-daemon
+      - name: Maven verify
+        if: inputs.stack == 'maven'
+        run: |
+          if [ -f mvnw ]; then bash ./mvnw -B verify; else mvn -B verify; fi
+      - name: Rust checks
+        if: inputs.stack == 'rust'
+        run: |
+          rustup show
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: inputs.stack == 'python'
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Python tests
+        if: inputs.stack == 'python'
+        run: |
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ] || [ -f setup.py ]; then python -m pip install .; fi
+          python -m pip install pytest
+          python -m pytest
