@@ -32,3 +32,23 @@ jobs:
 - Host deployment and rollback are intentionally project-specific. Do not attach public CI to a persistent personal Mac runner.
 
 See the private dev-environment github/ guide for safe installation. All deployment features are opt-in.
+## v1.1 quality and supply-chain policy
+
+Reusable additions:
+- dependencies.yml: checksum-pinned OSV, manifest/lockfile prerequisite, fail on findings.
+- workflow-quality.yml: checksum-pinned actionlint and offline high-severity zizmor.
+- source-analysis.yml: opt-in Semgrep registry rules and Trivy filesystem/IaC.
+- pr-title.yml: Conventional Commit PR-title validation, non-PR events pass explicitly.
+- sbom.yml: CycloneDX source SBOM, reject empty results.
+- ci.yml: optional coverage-min, report-path conventions documented in dev-environment.
+- publish-image.yml: Buildx SBOM and minimal provenance; outputs image name and digest.
+- publish-image-attested.yml: optional signed GitHub provenance for public repositories.
+- validate-workflows.yml: repository self-checks on PRs and main.
+
+External actions are pinned to commit SHAs; downloaded scanner binaries are pinned to
+release versions and SHA-256 hashes. Review binary pins manually on updates. Dependabot
+uses weekly checks and a 7-day cooldown for version updates (not security updates).
+Semgrep registry rules and vulnerability databases change over time. Scanner success
+does not prove the absence of vulnerabilities. Source manifests may omit dependencies;
+use appropriate lockfiles and project-specific scans. Coverage reports are stack-specific
+and empty reports fail. No existing caller is automatically migrated.
