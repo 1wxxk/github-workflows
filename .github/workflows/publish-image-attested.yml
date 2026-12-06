@@ -1,0 +1,33 @@
+name: Publish and attest container image
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  eligibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Require a public repository for personal GitHub plans
+        env:
+          PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: '[[ "$PRIVATE_REPO" == false ]]'
+  publish:
+    needs: eligibility
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-image.yml
+  attest:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-name: ${{ needs.publish.outputs.image-name }}
+          subject-digest: ${{ needs.publish.outputs.digest }}
