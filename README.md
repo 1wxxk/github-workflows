@@ -269,3 +269,9 @@ When upgrading the security workflow pin, grant its calling job contents: read a
 ## Dependabot PR 한국어화
 
 `.github/workflows/dependabot-ko.yml`을 SHA로 고정하여 호출합니다. `pull_request_target`의 opened/reopened/synchronize, 수동 실행 및 일일 보정 작업에서 동일 저장소의 공식 Dependabot PR만 대상으로 합니다. PR 코드를 체크아웃하거나 실행하지 않으며, PR 메타데이터 수정 권한만 사용합니다. 원문과 릴리스 노트를 접힌 영역에 보존하고 이미 변환된 PR은 건너뜁니다. 커밋에는 한국어 접두사를 적용하되 Dependabot의 나머지 커밋 본문은 영문으로 남습니다. 보안 업데이트 표시는 명시된 보안 라벨 또는 제목에 근거하며, 버전 유형은 확인 가능한 버전에서만 표시합니다. 기존 CI 및 병합 조건은 변경하지 않습니다.
+
+## Optional advanced operations
+
+- module-impact.yml: declare explicit nonoverlapping module directories and depends_on edges in the caller; the output matrix contains changed modules and reverse dependencies. Unknown paths, unusual file modes, push events, invalid diffs and shared root files never skip modules. Invalid graphs fail CI. Required aggregate gate and security checks must remain independent.
+- pages-health.yml: check an exact pages.dev project over HTTPS without redirects, with an expected content marker. Deploy Pages can opt in with health-check=true.
+- pages-rollback.yml: manual default-branch dispatch only, reviewed current and target deployment IDs, successful production target, dry-run default, production environment, exact readback and health verification. Requires existing scoped Pages credentials; pause external deployment writers before applying. Cloudflare does not provide an atomic compare-and-swap rollback in this workflow. No existing deployment is changed by enabling these reusable workflows.

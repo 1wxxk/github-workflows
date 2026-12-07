@@ -1,0 +1,55 @@
+name: Verify Cloudflare Pages health
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        required: true
+        type: string
+      expected-marker:
+        required: true
+        type: string
+      health-path:
+        default: '/'
+        type: string
+permissions: {}
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check HTTPS response and application marker
+        env:
+          PROJECT: ${{ inputs.project-name }}
+          MARKER: ${{ inputs.expected-marker }}
+          HEALTH_PATH: ${{ inputs.health-path }}
+        run: |
+          python3 - <<'PY'
+          import os,re,time,urllib.request,urllib.error
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+
+          def probe(project,path,marker,opener):
+              if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}",project):
+                  raise ValueError("Invalid Pages project")
+              if not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]*",path) or any(x in (".","..") for x in path.split("/")):
+                  raise ValueError("Invalid health path")
+              if not 1<=len(marker.encode("utf-8"))<=512:
+                  raise ValueError("Expected content marker required")
+              url="https://"+project+".pages.dev"+path
+              req=urllib.request.Request(url,headers={"Cache-Control":"no-cache","User-Agent":"PersonalOps-health/1","Accept":"text/html,application/json"})
+              with opener.open(req,timeout=10) as response:
+                  return response.status==200 and marker.encode("utf-8") in response.read(1048576)
+
+          if __name__=="__main__":
+              opener=urllib.request.build_opener(NoRedirect())
+              for attempt in range(3):
+                  try:
+                      if probe(os.environ["PROJECT"],os.environ["HEALTH_PATH"],os.environ["MARKER"],opener):
+                          print("Pages health passed");break
+                  except (urllib.error.URLError,TimeoutError,OSError):
+                      pass
+                  if attempt==2:raise SystemExit("Pages health failed; review deployment")
+                  time.sleep(5)
+          PY
