@@ -1,0 +1,112 @@
+name: Classify module impact
+on:
+  workflow_call:
+    inputs:
+      modules:
+        description: JSON array of module objects with name, directory and depends_on
+        required: true
+        type: string
+    outputs:
+      matrix:
+        value: ${{ jobs.impact.outputs.matrix }}
+      full:
+        value: ${{ jobs.impact.outputs.full }}
+permissions:
+  contents: read
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.diff.outputs.matrix }}
+      full: ${{ steps.diff.outputs.full }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify explicitly declared module dependencies
+        id: diff
+        env:
+          MODULES: ${{ inputs.modules }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          def modules(raw):
+              rows=json.loads(raw)
+              if not isinstance(rows,list) or not 1<=len(rows)<=20:
+                  raise ValueError("Declare 1-20 modules")
+              result={}
+              dirs=[]
+              for row in rows:
+                  if not isinstance(row,dict) or set(row)!={"name","directory","depends_on"}:
+                      raise ValueError("Invalid module fields")
+                  name,directory,deps=row["name"],row["directory"],row["depends_on"]
+                  if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}",name) or name in result:
+                      raise ValueError("Invalid module name")
+                  if not isinstance(directory,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*",directory):
+                      raise ValueError("Invalid module directory")
+                  if not isinstance(deps,list) or any(not isinstance(x,str) for x in deps) or len(set(deps))!=len(deps):
+                      raise ValueError("Invalid module dependencies")
+                  if any(directory==d or directory.startswith(d+"/") or d.startswith(directory+"/") for d in dirs):
+                      raise ValueError("Overlapping module roots")
+                  dirs.append(directory)
+                  result[name]=(directory,set(deps))
+              for name,(_,deps) in result.items():
+                  if name in deps or not deps<=result.keys():raise ValueError("Unknown dependency")
+              # Cycles indicate an invalid graph; fail rather than skip work.
+              done=set()
+              while len(done)<len(result):
+                  ready={n for n,(_,deps) in result.items() if deps<=done}-done
+                  if not ready:raise ValueError("Cyclic dependency graph")
+                  done|=ready
+              return result
+
+          def git(*args):
+              return subprocess.check_output(["git",*args],stderr=subprocess.DEVNULL)
+
+          def affected(graph):
+              all_names=set(graph)
+              base,head=os.environ.get("BASE",""),os.environ.get("GITHUB_SHA","")
+              if os.environ["GITHUB_EVENT_NAME"]!="pull_request":
+                  return all_names
+              if not all(re.fullmatch(r"[0-9a-f]{40}",v) and v!="0"*40 for v in (base,head)):
+                  return all_names
+              if git("rev-parse","HEAD").strip().decode()!=head or git("rev-parse","HEAD^1").strip().decode()!=base:
+                  return all_names
+              raw=git("diff","--raw","-z","--no-renames","--no-abbrev","--no-ext-diff","--no-textconv","--ignore-submodules=none",base,head).split(b"\0")
+              if not raw or raw.pop()!=b"" or len(raw)%2 or not raw:
+                  return all_names
+              chosen=set()
+              for header,path in zip(raw[::2],raw[1::2]):
+                  f=header.split()
+                  if len(f)!=5 or not f[0].startswith(b":") or (f[0][1:],f[1],f[4]) not in (
+                      (b"100644",b"100644",b"M"),(b"000000",b"100644",b"A"),(b"100644",b"000000",b"D")):
+                      return all_names
+                  path=path.decode("utf-8")
+                  # Shared files, workflow changes, root config and unusual modes run all modules.
+                  matches={n for n,(directory,_) in graph.items() if path.startswith(directory+"/")}
+                  if len(matches)!=1:
+                      return all_names
+                  chosen|=matches
+              while True:
+                  downstream={n for n,(_,deps) in graph.items() if deps&chosen}
+                  if downstream<=chosen:break
+                  chosen|=downstream
+              return chosen or all_names
+
+          graph=modules(os.environ["MODULES"])
+          try:
+              chosen=affected(graph)
+          except (subprocess.SubprocessError,OSError,UnicodeError,ValueError):
+              chosen=set(graph)
+          matrix=json.dumps({"module":sorted(chosen)},separators=(",",":"))
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as f:
+              f.write("matrix="+matrix+"\nfull="+str(chosen==set(graph)).lower()+"\n")
+          print(matrix)
+          PY

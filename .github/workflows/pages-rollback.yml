@@ -1,0 +1,100 @@
+name: Guarded Cloudflare Pages rollback
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        required: true
+        type: string
+      expected-current-id:
+        required: true
+        type: string
+      target-id:
+        required: true
+        type: string
+      expected-marker:
+        required: true
+        type: string
+      apply:
+        default: false
+        type: boolean
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+permissions: {}
+concurrency:
+  group: pages-production-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  rollback:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Validate current production and reviewed rollback target
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PROJECT: ${{ inputs.project-name }}
+          CURRENT: ${{ inputs.expected-current-id }}
+          TARGET: ${{ inputs.target-id }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re,urllib.request,urllib.error
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+
+          def validated(account,project,current,target):
+              if not re.fullmatch(r"[0-9a-f]{32}",account) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}",project):
+                  raise ValueError("Invalid account or project")
+              if current==target or not all(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",x) for x in (current,target)):
+                  raise ValueError("Distinct exact deployment IDs required")
+
+          def successful(deployment):
+              stage=deployment.get("latest_stage") or {}
+              return deployment.get("environment")=="production" and not deployment.get("is_skipped") and stage.get("name")=="deploy" and stage.get("status")=="success"
+
+          def rollback(api,current,target,apply):
+              project=api("")
+              if (project.get("canonical_deployment") or {}).get("id")!=current:
+                  raise ValueError("Production changed; no rollback")
+              dest=api("/deployments/"+target)
+              if dest.get("id")!=target or not successful(dest):
+                  raise ValueError("Target is not a successful production deployment")
+              if not apply:return "dry-run"
+              # Manual production operation only. External deployments must be paused.
+              if (api("").get("canonical_deployment") or {}).get("id")!=current:
+                  raise ValueError("Production changed before rollback")
+              api("/deployments/"+target+"/rollback","POST")
+              if (api("").get("canonical_deployment") or {}).get("id")!=target:
+                  raise ValueError("Rollback readback not yet confirmed")
+              return "verified"
+
+          if __name__=="__main__":
+              account,project,current,target=(os.environ[x] for x in ("ACCOUNT","PROJECT","CURRENT","TARGET"))
+              validated(account,project,current,target)
+              root="https://api.cloudflare.com/client/v4/accounts/"+account+"/pages/projects/"+project
+              opener=urllib.request.build_opener(NoRedirect())
+              def api(path,method="GET"):
+                  req=urllib.request.Request(root+path,method=method,headers={"Authorization":"Bearer "+os.environ["TOKEN"],"Accept":"application/json"})
+                  try:
+                      with opener.open(req,timeout=15) as response:
+                          data=json.load(response)
+                  except urllib.error.HTTPError as exc:
+                      raise ValueError("Cloudflare API failed: HTTP "+str(exc.code)) from None
+                  if data.get("success") is not True:raise ValueError("Cloudflare rejected request")
+                  return data["result"]
+              print(rollback(api,current,target,os.environ["APPLY"]=="true"))
+          PY
+  health:
+    needs: rollback
+    if: inputs.apply
+    uses: ./.github/workflows/pages-health.yml
+    with:
+      project-name: ${{ inputs.project-name }}
+      expected-marker: ${{ inputs.expected-marker }}

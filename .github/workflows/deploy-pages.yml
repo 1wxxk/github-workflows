@@ -11,6 +11,12 @@ on:
       node-version:
         default: '24'
         type: string
+      health-check:
+        type: boolean
+        default: false
+      expected-marker:
+        type: string
+        default: ''
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: true
@@ -83,3 +89,11 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy site --project-name=${{ inputs.project-name }} --branch=main
+
+  health:
+    needs: deploy
+    if: inputs.health-check
+    uses: ./.github/workflows/pages-health.yml
+    with:
+      project-name: ${{ inputs.project-name }}
+      expected-marker: ${{ inputs.expected-marker }}
