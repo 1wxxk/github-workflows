@@ -21,7 +21,7 @@ jobs:
       issues: write
       pull-requests: write
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
-    uses: 1wxxk/reusable-workflows/.github/workflows/metadata.yml@05b6cf45015dfe50374b80e2a64bd594d031699e
+    uses: 1wxxk/github-workflows/.github/workflows/metadata.yml@05b6cf45015dfe50374b80e2a64bd594d031699e
     with:
       language: ${{ inputs.language || '' }}
       assign-owner: true
