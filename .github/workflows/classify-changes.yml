@@ -5,6 +5,10 @@ on:
       enabled:
         type: boolean
         default: true
+      runner:
+        description: JSON runs-on value, e.g. '"ubuntu-latest"' or '["macmini-ci"]' for a repository-level self-hosted runner.
+        type: string
+        default: '"ubuntu-latest"'
     outputs:
       docs-only:
         value: ${{ jobs.classify.outputs.docs-only }}
@@ -12,7 +16,7 @@ permissions:
   contents: read
 jobs:
   classify:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: 5
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
