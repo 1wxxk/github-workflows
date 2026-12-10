@@ -140,6 +140,8 @@ jobs:
 | [workflow-quality.yml](.github/workflows/workflow-quality.yml) | actionlint 문법 검사 및 zizmor 고위험 보안 검사 |
 | [pr-title.yml](.github/workflows/pr-title.yml) | Conventional Commits 형식의 PR 제목 검사 |
 
+`classify-changes.yml`, `security.yml`, `workflow-quality.yml`은 `runner` 입력으로 실행 환경을 바꿀 수 있습니다. 기본값은 `'"ubuntu-latest"'`(GitHub 호스티드)이고, 비공개 저장소는 저장소 단위로 등록한 Linux 자체 러너 라벨을 `'["macmini-ci"]'`처럼 JSON으로 넘깁니다. 공개 저장소에는 자체 러너를 쓰지 마세요. actionlint와 zizmor는 러너 아키텍처(X64, ARM64)에 맞는 체크섬 고정 바이너리를 내려받습니다.
+
 ### 보안 · 공급망
 
 | 워크플로 | 역할 |
